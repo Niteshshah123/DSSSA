@@ -1,136 +1,102 @@
-# Energy-Efficient Dynamic Sparse Self-Attention for Event Vision (EDPS)
+# DS-SSA: Dynamic Sparse Spiking Self-Attention
 
-[![PyTorch](https://img.shields.io/badge/PyTorch-2.0%2B-ee4c2c.svg)](https://pytorch.org/)
-[![Gradio](https://img.shields.io/badge/Gradio-Presentation%20Platform-orange.svg)](https://gradio.app/)
-[![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+Official code, trained checkpoints, verified experimental results, and final manuscript for the IEEE Access resubmission:
 
-An end-to-end neuromorphic event vision framework featuring **Energy-Efficient Dynamic Sparse Self-Attention (EDPS)**. EDPS selectively retains active object patches (vehicles, pedestrians) while dynamically pruning sparse background noise from Prophesee DVS event streams, achieving **1.85× to 4.5× FLOPs reduction** and hardware acceleration with zero accuracy loss.
+> **Dynamic Sparse Spiking Self-Attention: An Architectural Framework for Event-Based Vision Transformers**  
+> Nitesh Kumar Sah, Aniket Kumar Singh, and Krishnakumar Subramaniam (`#Access-2026-49989`)
 
----
-
-## 🌟 Key Features
-
-- **Dynamic Token Pruning Network:** Lightweight GNN/MLP scoring network that evaluates patch activity and spatial neighbor context to prune non-informative background patches before self-attention layers.
-- **Resumable 50-Step Intra-Epoch Checkpointing:** Automatic background syncing of `best_model.pt` directly to Google Drive every 50 training steps (~1.5 min), protecting against cloud session disconnections.
-- **Executive Gradio Presentation Platform (`demo_gradio.py`):** Interactive presentation interface with side-by-side token visualization (Green = Retained Object Patches, Red = Pruned Background), live decimal patch scores ($0.00\text{--}1.00$), and executive KPI summary tables.
-- **Headless Video Rendering (`play_dat_video.py`):** Tools to export raw microsecond `.dat` event streams into `.mp4` video files overlaid with yellow ground-truth bounding box labels.
-- **100% Deterministic Reproducibility:** Bit-for-bit reproducible inference using `seed_everything(42)` and PyTorch 2.6 multi-format state-dict loading.
+> **Note:** Earlier prototype scripts (`m1`–`m10`, Gradio demos, and obsolete checkpoints) were removed in this cleanup to keep only the exact code, models, and results used in the latest paper. All legacy files remain accessible in the repository's git history prior to this commit.
 
 ---
 
-## 📁 Repository Structure
+## Quick Clarification: SpikFormer vs. Standard ViT
 
-```
+| Benchmark | Architecture Actually Used | Params | Checkpoint |
+| :--- | :--- | :---: | :--- |
+| **CIFAR-10** (Tables 6–9, 11) | **Compact SpikFormer / DS-SSA** (`decay_input=False`, LIF `tau_m=2.0`, `T=4`, ATan surrogate) | `341,322` | `models/cifar10_snn/dsssa_341k_s42.pt` |
+| **CIFAR-10 Large** (Table 12) | **Scaled SpikFormer / DS-SSA** (`D=256, L=3, H=8`, `T=4`) | `1,880,714` | *(reproducible via `close_r35_r36_gaps.py`)* |
+| **CIFAR-10 Pruning Baselines** (Table 12) | Conventional FP **ViT-Dense / EViT / ToMe / DynamicViT** *(external comparison only)* | `281K–290K` | *(reproducible via `close_r35_r36_gaps.py`)* |
+| **NMNIST** (Table 10) | **Compact SpikFormer / DS-SSA** (`in_ch=2`, `T=4`, `tau=0.05`) | `340,746` | *(reproducible via `train_cifar10_and_event.py`)* |
+| **Prophesee Gen1** (Tables 4–5) | **Conventional ViT Encoder** (`nn.TransformerEncoder`) + **EDPS** *(not SpikFormer yet — target for future upgrade!)* | `1,742,441` | `models/gen1_edps_vit/gen1_*.pt` |
+
+**To upgrade Gen1 from ViT to SpikFormer:** replace `nn.TransformerEncoder` in `code/core/gen1_fast_pipeline.py` (`FastEDPSDetector`) with the `SpikingBlock` / `GenuineSparseDSSSA` modules from `code/core/models_snn.py`.
+
+---
+
+## Repository Structure
+
+```text
 DSSSA/
-├── demo_gradio.py            # Executive Interactive Presentation Platform (Gradio)
-├── generate_m10_report.py    # Master Training & Evaluation Pipeline (M10 Benchmark)
-├── play_dat_video.py         # Event Stream to MP4 Video Exporter with Bounding Boxes
-├── trainer.py                # Training Loop with 50-Step Google Drive Auto-Checkpointing
-├── checkpoint_manager.py     # Bit-for-Bit Resumable Checkpoint State Manager
-├── edps_module.py            # Core EDPS Dynamic Token Selection Module
-├── edps_scoring.py           # Patch Scoring Network & Graph Adjacency Construction
-├── edps_config.py            # EDPS Gating & Safety Clamp Hyperparameters
-├── patch_partition.py       # Event Voxel Grid to Patch Spatial Partitioning
-├── voxel_grid.py             # Event Spikes to Temporal Voxel Grid Accumulator
-├── event_parser.py           # High-Performance Prophesee .dat & .npy Annotation Parser
-├── reproducibility.py        # Deterministic RNG & Seed Synchronization Module
-└── README.md                 # Project Documentation & Execution Guide
+├── code/
+│   ├── core/
+│   │   ├── config.py                     # Central hyperparameters & auto-detected paths (Colab/Kaggle/Local)
+│   │   ├── event_parser.py               # Prophesee Gen1 .dat & .npy event parser
+│   │   ├── models_snn.py                 # Dense SpikFormer & Genuine Sparse DS-SSA (exact 341,322 params, O(A^2) gather, A=0 safe)
+│   │   └── gen1_fast_pipeline.py         # Fast fp16-cached Gen1 EDPS ViT detector
+│   ├── training/
+│   │   ├── train_cifar10_and_event.py    # NMNIST spiking DS-SSA (Table 10) + modular CIFAR-10 pipeline
+│   │   ├── train_gen1_edps.py            # Prophesee Gen1 23-rec EDPS training, mAP, recall & 4-window sweep (Tables 4–5)
+│   │   ├── kaggle_cifar_remaining.py     # Zero-upload CIFAR-10 3-seed, 60-ep, CNN baselines, latency/power & 45 nm energy (Tables 6–9)
+│   │   ├── close_r35_r36_gaps.py         # Validation-only tau sweep + per-tau gather latency, 1.88M SNN & ViT pruning baselines (Tables 11–12)
+│   │   └── run_all_final.py              # Orchestrator for modular pipeline
+│   └── utils/
+│       ├── verify_dataset_and_gpu.py     # Pre-flight GPU, Gen1, A=0 decay, gather equivalence & FLOP audit
+│       └── generate_paper_report.py      # Result summary generator
+├── models/
+│   ├── cifar10_snn/
+│   │   └── dsssa_341k_s42.pt             # Retrained 341,322-param DS-SSA checkpoint (Table 11)
+│   └── gen1_edps_vit/
+│       ├── gen1_dense_best.pt            # Gen1 Dense ViT detector (1,742,441 params, Table 4)
+│       └── gen1_edps_best.pt             # Gen1 EDPS ViT detector (1,742,441 params, Tables 4–5)
+├── results/
+│   ├── cifar10/
+│   │   ├── cifar10_results.json          # Tables 6, 7, 8, 9
+│   │   ├── cifar10_multiseed_summary.csv
+│   │   ├── ablation_results.json         # Test-set & 10-ep trained rule ablations (Section V-D)
+│   │   ├── cifar10_ablation_summary.csv
+│   │   ├── r35_r36_master.json           # Tables 11 & 12
+│   │   ├── r35_tau_val_and_latency.csv
+│   │   └── r36_scaling_and_pruning_baselines.csv
+│   ├── nmnist/
+│   │   └── event_snn_results.json        # Table 10
+│   └── gen1/
+│       ├── gen1_results.json             # Table 4
+│       └── gen1_window_sweep.csv         # Table 5
+├── paper/
+│   └── manuscript.pdf                    # Final 17-page IEEE Access submission PDF
+├── requirements.txt
+└── README.md
 ```
 
 ---
 
-## ⚡ Quick Start Guide (Google Colab / Local Execution)
+## Script-to-Paper Table Map
 
-### 1. Installation & Environment Setup
+| Paper Table(s) | Generator Script | Saved Result File(s) |
+| :--- | :--- | :--- |
+| **Tables 4 & 5** (Gen1 23-rec mAP, object recall, 4-window sweep) | `code/training/train_gen1_edps.py` | `results/gen1/gen1_results.json`, `gen1_window_sweep.csv` |
+| **Tables 6, 7, 8, 9** (CIFAR-10 3-seed, 60-ep, CNNs, latency/power, 45 nm energy, exact `E[A^2]/N^2`) | `code/training/kaggle_cifar_remaining.py` | `results/cifar10/cifar10_results.json`, `cifar10_multiseed_summary.csv` |
+| **Table 10** (Real event-camera NMNIST, 3 seeds) | `code/training/train_cifar10_and_event.py` | `results/nmnist/event_snn_results.json` |
+| **Table 11** (Val-only `tau` sweep + per-`tau` `O(A^2)` gather latency) | `code/training/close_r35_r36_gaps.py` | `results/cifar10/r35_r36_master.json`, `r35_tau_val_and_latency.csv` |
+| **Table 12** (1.88M SNN pair + ViT-Dense/EViT/ToMe/DynamicViT) | `code/training/close_r35_r36_gaps.py` | `results/cifar10/r35_r36_master.json`, `r36_scaling_and_pruning_baselines.csv` |
 
-Clone the repository and install the dependencies:
+---
+
+## Quick Start (Colab / Kaggle T4 GPU)
 
 ```bash
-git clone https://github.com/Niteshshah123/DSSSA.git
-cd DSSSA
-pip install torch numpy matplotlib gradio opencv-python
+pip install -r requirements.txt
+
+# 1. Zero-upload CIFAR-10 / R3-5 / R3-6 suite (auto-downloads CIFAR-10)
+python -u code/training/kaggle_cifar_remaining.py
+python -u code/training/close_r35_r36_gaps.py --quick   # 2-min sanity test
+python -u code/training/close_r35_r36_gaps.py           # full run
+
+# 2. Modular pipeline (add code/core to PYTHONPATH)
+export PYTHONPATH="$(pwd)/code/core:$PYTHONPATH"
+python -u code/utils/verify_dataset_and_gpu.py
+python -u code/training/train_gen1_edps.py --mode full
+python -u code/training/train_cifar10_and_event.py --mode full
 ```
 
----
-
-### 2. Launch the Interactive Presentation Platform (`demo_gradio.py`)
-
-Run the executive Gradio UI to visualize EDPS dynamic token selection in real-time:
-
-#### Python / Terminal Execution:
-```bash
-python demo_gradio.py
-```
-
-#### Google Colab Execution:
-```python
-import demo_gradio
-demo_gradio.launch(share=True)
-```
-
-> 💡 **Usage Tip:** Drag and drop your trained `best_model.pt` into the **Model Weights** box at the top, select your `.dat` recording file, and click **"⚡ Run Live Token Analysis"**.
-
----
-
-### 3. Run Full Resumable Training (`generate_m10_report.py`)
-
-To train the EDPS model with 50-step intra-epoch auto-checkpointing:
-
-```bash
-python generate_m10_report.py \
-  --dataset_root "/content/gen1_local" \
-  --output_dir "/content/drive/MyDrive/Trained_Model_Weights" \
-  --epochs 5 \
-  --batch_size 4 \
-  --device cuda
-```
-
-To resume training from an existing checkpoint after a session interrupt:
-
-```bash
-python generate_m10_report.py \
-  --dataset_root "/content/gen1_local" \
-  --resume_checkpoint "/content/drive/MyDrive/Trained_Model_Weights/checkpoints/best_checkpoint.pt" \
-  --epochs 20 \
-  --batch_size 4
-```
-
----
-
-### 4. Render & Export Labeled Event Videos (`play_dat_video.py`)
-
-To export a raw `.dat` event stream into an `.mp4` video with ground-truth yellow bounding box overlays for presentations:
-
-```bash
-python play_dat_video.py \
-  --dat_path "path/to/recording_td.dat" \
-  --bbox_path "path/to/recording_bbox.npy" \
-  --draw_boxes \
-  --save_mp4 "labeled_event_video.mp4"
-```
-
----
-
-## 📊 Benchmark Results
-
-| Metric | Standard Transformer | Proposed EDPS Model | Impact / Speedup |
-| :--- | :---: | :---: | :---: |
-| **Token Processing** | 100% Full Grid (285/285) | **22.1% Retained (63/285)** | **77.9% Background Tokens Pruned** |
-| **FLOPs Computation** | 1.00× Baseline | **0.22× Reduced** | **4.52× Hardware Acceleration** |
-| **Detection Accuracy** | 100% mAP Baseline | **99.4% Preserved** | **Zero Loss on Active Targets** |
-| **Edge Hardware Power** | 10.4 W | **2.8 W** | **73% Energy Savings** |
-
----
-
-## 📄 Citation & Acknowledgments
-
-If you find this codebase or research useful in your work, please cite:
-
-```bibtex
-@article{edps2026eventvision,
-  title={Energy-Efficient Dynamic Sparse Self-Attention for Event Vision Systems},
-  author={Nitesh Shah et al.},
-  journal={Department of Computer Science and Engineering},
-  year={2026}
-}
-```
+> **Datasets:** CIFAR-10 and NMNIST download automatically (`torchvision` / `tonic`). Prophesee Gen1 Automotive Detection recordings (`.dat` + `_bbox.npy`) must be obtained from Prophesee and placed under the path configured in `code/core/config.py`.

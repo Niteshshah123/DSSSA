@@ -1,11 +1,10 @@
 __pycache__/
 *.pyc
 *.pyo
-*.pth
+.ipynb_checkpoints/
+.DS_Store
 *.dat
 *.npy
-*.mp4
-temp_uploads/
-.DS_Store
-.gradio/
-.ipynb_checkpoints/
+gen1_cache/
+cifar10_data/
+final_data/
