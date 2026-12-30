@@ -301,7 +301,7 @@ def audit(root: Path) -> Dict[str, Any]:
     return {
         "root": str(root),
         "read_only": True,
-        "scan_complete": not scan_errors,
+        "directory_walk_complete": not scan_errors,
         "scan_errors": scan_errors,
         "summary": {
             "total_files": len(all_files),
