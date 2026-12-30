@@ -112,9 +112,9 @@ def inspect_event(path: Path, parser: EventParser) -> Dict[str, Any]:
     return info
 
 
-def iter_files(root: Path) -> Iterable[Path]:
+def iter_files(root: Path, scan_errors: List[str]) -> Iterable[Path]:
     def onerror(exc: OSError) -> None:
-        print(f"scan warning: {exc}", file=sys.stderr)
+        scan_errors.append(f"{type(exc).__name__}: {exc}")
 
     for current, dirs, files in os.walk(root, followlinks=False, onerror=onerror):
         dirs.sort()
@@ -125,7 +125,14 @@ def iter_files(root: Path) -> Iterable[Path]:
 def json_metadata(paths: Iterable[Path], size_limit: int = 1_000_000) -> List[Dict[str, Any]]:
     results = []
     for path in paths:
-        item: Dict[str, Any] = {"path": str(path), "size_bytes": path.stat().st_size}
+        item: Dict[str, Any] = {"path": str(path)}
+        try:
+            item["size_bytes"] = path.stat().st_size
+        except OSError as exc:
+            item["status"] = "unreadable_metadata"
+            item["error"] = f"{type(exc).__name__}: {exc}"
+            results.append(item)
+            continue
         if item["size_bytes"] > size_limit:
             item["status"] = "not_read_large_file"
         else:
@@ -146,7 +153,8 @@ def audit(root: Path) -> Dict[str, Any]:
     if not root.is_dir():
         raise NotADirectoryError(f"dataset root is not a directory: {root}")
 
-    all_files = list(iter_files(root))
+    scan_errors: List[str] = []
+    all_files = list(iter_files(root, scan_errors))
     extension_counts = Counter(path.suffix.casefold() or "[no extension]" for path in all_files)
     event_files = sorted(path for path in all_files if path.name.endswith("_td.dat"))
     annotation_files = sorted(path for path in all_files if path.name.endswith("_bbox.npy"))
@@ -293,6 +301,8 @@ def audit(root: Path) -> Dict[str, Any]:
     return {
         "root": str(root),
         "read_only": True,
+        "scan_complete": not scan_errors,
+        "scan_errors": scan_errors,
         "summary": {
             "total_files": len(all_files),
             "extension_counts": dict(sorted(extension_counts.items())),
